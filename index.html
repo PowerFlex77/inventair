@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Inventaire codes-barres</title>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --muted:#6b7280; --accent:#2563eb; --bad:#b91c1c; --ok:#15803d; --line:#e5e7eb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--ink); color:#fff; padding:14px 18px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+  h1 { font-size:18px; margin:0; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  main { max-width:900px; margin:16px auto; padding:0 12px 40px; display:grid; gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  label.field { display:flex; flex-direction:column; font-size:13px; color:var(--muted); gap:4px; min-width:180px; }
+  select, input[type=number] { padding:7px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:14px; background:#fff; color:var(--ink); }
+  input[type=number] { width:80px; }
+  input.big { flex:1; min-width:200px; padding:12px; font-size:18px; border:2px solid var(--accent); border-radius:8px; font-family:ui-monospace, Menlo, Consolas, monospace; }
+  button, .btn { padding:9px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-size:14px; cursor:pointer; display:inline-block; }
+  button.ghost { background:#e5e7eb; color:var(--ink); }
+  button.danger { background:#fee2e2; color:var(--bad); }
+  button.stop { background:#9ca3af; }
+  button:disabled { opacity:.5; cursor:default; }
+  .hint { font-size:13px; color:var(--muted); margin:10px 0 0; }
+  .info { font-size:13px; color:var(--muted); margin:8px 0 0; }
+  #videoWrap { position:relative; background:#000; border-radius:8px; overflow:hidden; margin-top:10px; display:none; }
+  #video { width:100%; max-height:60vh; object-fit:cover; display:block; }
+  #aim { position:absolute; left:12%; right:12%; top:42%; height:16%; border:2px solid #22c55e; border-radius:8px; pointer-events:none; box-shadow:0 0 0 9999px rgba(0,0,0,.25); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
+  th { font-size:12px; color:var(--muted); font-weight:600; }
+  td.mono { font-family:ui-monospace, Menlo, Consolas, monospace; }
+  td input[type=number] { width:70px; }
+  .bad { color:var(--bad); font-weight:600; }
+  .ok { color:var(--ok); }
+  #msg { font-size:14px; margin:10px 0 0; min-height:1em; }
+  #totals { font-size:14px; color:var(--muted); font-weight:normal; margin-left:6px; }
+  .empty { color:var(--muted); font-size:14px; padding:12px 0; }
+  #lastScan { font-size:16px; font-family:ui-monospace, Menlo, Consolas, monospace; color:var(--ok); min-height:1.4em; margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Inventaire codes-barres</h1>
+  <span id="status" style="font-size:13px;opacity:.85"></span>
+</header>
+
+<main>
+  <section class="card">
+    <h2>1. Fichier Excel (optionnel)</h2>
+    <p class="info" style="margin-top:0">Chargez le fichier Excel ou CSV de référence. Les quantités comptées seront ajoutées dans une colonne de ce fichier.</p>
+    <input type="file" id="fileIn" accept=".xlsx,.xls,.csv">
+    <div id="excelOpts" class="row" hidden>
+      <label class="field">Feuille
+        <select id="sheetSel"></select>
+      </label>
+      <label class="field">Colonne des codes-barres
+        <select id="codeSel"></select>
+      </label>
+      <label class="field">Colonne des quantités
+        <select id="qtySel"></select>
+      </label>
+    </div>
+    <p class="info" id="excelInfo"></p>
+  </section>
+
+  <section class="card">
+    <h2>2. Scanner</h2>
+    <div class="row" style="margin-top:0">
+      <button id="camBtn">Activer la caméra</button>
+      <button id="camStopBtn" class="stop" hidden>Arrêter la caméra</button>
+      <label class="btn ghost" style="background:#e5e7eb;color:#1d2330">Photo d'un code-barres
+        <input type="file" id="photoIn" accept="image/*" capture="environment" hidden>
+      </label>
+    </div>
+    <div id="videoWrap">
+      <video id="video" playsinline muted></video>
+      <div id="aim"></div>
+    </div>
+    <div id="lastScan"></div>
+
+    <form id="scanForm" class="row">
+      <input id="codeInput" class="big" placeholder="Ou scannez avec un scanner USB/Bluetooth, ou tapez le code puis Entrée" autocomplete="off">
+      <button type="submit">Ajouter</button>
+    </form>
+    <p class="hint">La caméra demande l'autorisation la première fois. Elle ne fonctionne que si la page est ouverte en HTTPS (ou en local sur le même appareil).</p>
+  </section>
+
+  <section class="card">
+    <h2>3. Codes scannés <span id="totals"></span></h2>
+    <div id="scanWrap"></div>
+    <p id="msg"></p>
+    <div class="row">
+      <button id="undoBtn" class="ghost">Annuler le dernier scan</button>
+      <button id="clearBtn" class="danger">Tout effacer</button>
+      <button id="exportBtn">Télécharger le fichier Excel</button>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const STORE = 'inv-scans-v1';
+
+  let wbOrig = null, fileBase = 'scans', sheetName = null;
+  let aoa = [], index = new Map();
+  let scans = [], history = [];
+
+  // ---------- caméra ----------
+  let stream = null, camLoopId = null, detector = null, zxingReader = null;
+  let lastCode = '', lastCodeTime = 0;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+  function hasNativeDetector() { return 'BarcodeDetector' in window; }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      flash('Caméra non disponible : ouvrez la page en HTTPS dans un navigateur récent.');
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+    } catch (err) {
+      flash('Accès à la caméra refusé ou impossible : ' + (err.message || err.name));
+      return;
+    }
+    const v = $('video');
+    v.srcObject = stream;
+    await v.play().catch(() => {});
+    $('videoWrap').style.display = 'block';
+    $('camBtn').hidden = true;
+    $('camStopBtn').hidden = false;
+
+    if (hasNativeDetector()) {
+      try {
+        detector = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code', 'data_matrix'] });
+      } catch (e) { detector = null; }
+    }
+    if (!detector && window.ZXing && !zxingReader) {
+      zxingReader = new ZXing.MultiFormatReader();
+    }
+    if (!detector && !zxingReader) {
+      flash('Lecture automatique indisponible sur ce navigateur. Utilisez la photo ou la saisie manuelle.');
+    }
+    flash('Caméra active : présentez le code-barres dans le cadre vert.');
+    camLoop();
+  }
+
+  function stopCamera() {
+    if (camLoopId) clearTimeout(camLoopId);
+    camLoopId = null;
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    $('video').srcObject = null;
+    $('videoWrap').style.display = 'none';
+    $('camBtn').hidden = false;
+    $('camStopBtn').hidden = true;
+  }
+
+  async function readFrame() {
+    const v = $('video');
+    if (!v.videoWidth) return null;
+    if (detector) {
+      const found = await detector.detect(v).catch(() => []);
+      return found.length ? found[0].rawValue : null;
+    }
+    if (zxingReader) {
+      canvas.width = v.videoWidth;
+      canvas.height = v.videoHeight;
+      ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+      try {
+        const src = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+        const bmp = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(src));
+        return zxingReader.decode(bmp).getText();
+      } catch (e) {
+        return null; // pas de code dans cette image
+      }
+    }
+    return null;
+  }
+
+  async function camLoop() {
+    if (!stream) return;
+    const code = await readFrame();
+    if (code) {
+      const now = Date.now();
+      // évite de compter deux fois le même code tant qu'il reste devant la caméra
+      if (code !== lastCode || now - lastCodeTime > 2500) {
+        lastCode = code;
+        lastCodeTime = now;
+        addCode(code);
+        if (navigator.vibrate) navigator.vibrate(60);
+        $('lastScan').textContent = '✔ ' + code;
+      }
+      lastCodeTime = Date.now();
+    }
+    camLoopId = setTimeout(camLoop, 150);
+  }
+
+  $('camBtn').addEventListener('click', startCamera);
+  $('camStopBtn').addEventListener('click', stopCamera);
+  window.addEventListener('pagehide', stopCamera);
+
+  // ---------- utilitaires ----------
+  function norm(v) {
+    if (v === undefined || v === null) return '';
+    let s = String(v).trim();
+    if (/^\d+\.0+$/.test(s)) s = s.split('.')[0];
+    return s;
+  }
+  function alt(s) { return /^\d+$/.test(s) ? s.replace(/^0+/, '') : s; }
+  function colLetter(i) {
+    let n = i + 1, s = '';
+    while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+    return s;
+  }
+  function flash(t) { $('msg').textContent = t; }
+  function save() { try { localStorage.setItem(STORE, JSON.stringify({ scans, history })); } catch (e) {} }
+  function load() {
+    try {
+      const d = JSON.parse(localStorage.getItem(STORE) || 'null');
+      if (d) { scans = d.scans || []; history = d.history || []; }
+    } catch (e) {}
+  }
+
+  // ---------- référence Excel ----------
+  function buildIndex() {
+    index = new Map();
+    if (!aoa.length) return;
+    const c = +$('codeSel').value;
+    for (let r = 1; r < aoa.length; r++) {
+      const k = norm(aoa[r][c]);
+      if (!k) continue;
+      if (!index.has(k)) index.set(k, r);
+      const a = alt(k);
+      if (!index.has('#' + a)) index.set('#' + a, r);
+    }
+  }
+  function lookup(code) {
+    if (!wbOrig) return -1;
+    const s = norm(code);
+    if (index.has(s)) return index.get(s);
+    const a = alt(s);
+    if (index.has('#' + a)) return index.get('#' + a);
+    return -1;
+  }
+  function fillSelects() {
+    const h = aoa[0] || [];
+    const codeSel = $('codeSel'), qtySel = $('qtySel');
+    codeSel.innerHTML = ''; qtySel.innerHTML = '';
+    h.forEach((x, i) => codeSel.appendChild(new Option(colLetter(i) + ' – ' + (norm(x) || '(sans titre)'), String(i))));
+    const ci = h.findIndex(x => /code|ean|barre|gencod|sku|ref/i.test(String(x)));
+    codeSel.value = String(ci >= 0 ? ci : 0);
+
+    qtySel.appendChild(new Option('Nouvelle colonne « Quantité inventaire »', '-1'));
+    h.forEach((x, i) => qtySel.appendChild(new Option(colLetter(i) + ' – ' + (norm(x) || '(sans titre)'), String(i))));
+    const qi = h.findIndex(x => /qt|quant|stock|inventaire/i.test(String(x)));
+    qtySel.value = String(qi >= 0 ? qi : -1);
+  }
+  function loadSheet(name) {
+    sheetName = name;
+    aoa = XLSX.utils.sheet_to_json(wbOrig.Sheets[name], { header: 1, defval: '', raw: true });
+    if (!aoa.length) aoa = [[]];
+    fillSelects();
+    buildIndex();
+    $('excelInfo').textContent = `${Math.max(aoa.length - 1, 0)} ligne(s) de données dans « ${name} », ${index.size} code(s) indexé(s).`;
+    render();
+  }
+  $('fileIn').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      const buf = await f.arrayBuffer();
+      wbOrig = XLSX.read(buf, { type: 'array' });
+      fileBase = f.name.replace(/\.[^.]+$/, '');
+      const sel = $('sheetSel');
+      sel.innerHTML = '';
+      wbOrig.SheetNames.forEach(n => sel.appendChild(new Option(n, n)));
+      $('excelOpts').hidden = false;
+      loadSheet(wbOrig.SheetNames[0]);
+      flash('Fichier chargé. Les codes scannés seront rapprochés de la colonne choisie.');
+    } catch (err) {
+      flash('Impossible de lire ce fichier : ' + (err.message || err));
+    }
+  });
+  $('sheetSel').addEventListener('change', e => loadSheet(e.target.value));
+  $('codeSel').addEventListener('change', () => { buildIndex(); render(); });
+
+  // ---------- scans ----------
+  function addCode(raw) {
+    const code = norm(raw);
+    if (!code) return;
+    const ex = scans.find(s => s.code === code);
+    if (ex) ex.qty++;
+    else scans.push({ code, qty: 1, time: new Date().toLocaleTimeString('fr-FR') });
+    history.push(code);
+    save();
+    render();
+    if (!stream) flash('Scanné : ' + code);
+  }
+  function undo() {
+    const c = history.pop();
+    if (c === undefined) return;
+    const ex = scans.find(s => s.code === c);
+    if (ex) { ex.qty--; if (ex.qty <= 0) scans.splice(scans.indexOf(ex), 1); }
+    save(); render();
+  }
+  function removeCode(code) {
+    scans = scans.filter(s => s.code !== code);
+    history = history.filter(c => c !== code);
+    save(); render();
+  }
+  function setQty(code, v) {
+    const n = Math.max(0, parseInt(v, 10) || 0);
+    const ex = scans.find(s => s.code === code);
+    if (!ex) return;
+    if (n === 0) return removeCode(code);
+    ex.qty = n; save(); render();
+  }
+
+  $('scanForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const inp = $('codeInput');
+    addCode(inp.value);
+    inp.value = '';
+    inp.focus();
+  });
+  $('undoBtn').addEventListener('click', undo);
+  $('clearBtn').addEventListener('click', () => {
+    if (!scans.length) return;
+    if (!window.confirm('Effacer toute la liste des scans ?')) return;
+    scans = []; history = []; save(); render(); flash('Liste effacée.');
+  });
+
+  // Photo d'un code-barres (repli si la caméra en direct n'est pas utilisée)
+  $('photoIn').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      let codes = [];
+      if (hasNativeDetector()) {
+        const bmp = await createImageBitmap(f);
+        const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code', 'data_matrix'] });
+        codes = (await det.detect(bmp)).map(r => r.rawValue);
+      } else if (window.ZXing) {
+        const img = new Image();
+        img.src = URL.createObjectURL(f);
+        await img.decode();
+        canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+        ctx.drawImage(img, 0, 0);
+        try {
+          const src = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+          const bmp = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(src));
+          codes = [new ZXing.MultiFormatReader().decode(bmp).getText()];
+        } catch (err) { codes = []; }
+        URL.revokeObjectURL(img.src);
+      }
+      if (!codes.length) { flash('Aucun code détecté sur la photo.'); return; }
+      codes.forEach(addCode);
+    } catch (err) {
+      flash('Erreur de décodage : ' + (err.message || err));
+    }
+  });
+
+  // ---------- affichage ----------
+  function render() {
+    const wrap = $('scanWrap');
+    wrap.innerHTML = '';
+    let unmatched = 0, total = 0;
+    if (!scans.length) {
+      const p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'Aucun code scanné pour le moment.';
+      wrap.appendChild(p);
+    } else {
+      const table = document.createElement('table');
+      table.innerHTML = '<thead><tr><th>Code</th><th>Qté</th><th>Ligne du fichier</th><th>Heure</th><th></th></tr></thead>';
+      const tb = document.createElement('tbody');
+      scans.forEach(s => {
+        total += s.qty;
+        const r = lookup(s.code);
+        if (wbOrig && r < 0) unmatched++;
+        const tr = document.createElement('tr');
+
+        const tdCode = document.createElement('td');
+        tdCode.className = 'mono'; tdCode.textContent = s.code;
+
+        const tdQty = document.createElement('td');
+        const inp = document.createElement('input');
+        inp.type = 'number'; inp.min = '0'; inp.value = String(s.qty);
+        inp.addEventListener('change', () => setQty(s.code, inp.value));
+        tdQty.appendChild(inp);
+
+        const tdRef = document.createElement('td');
+        if (!wbOrig) { tdRef.textContent = '—'; }
+        else if (r >= 0) { tdRef.textContent = 'Ligne ' + (r + 1); tdRef.className = 'ok'; }
+        else { tdRef.textContent = 'Non référencé'; tdRef.className = 'bad'; }
+
+        const tdTime = document.createElement('td');
+        tdTime.textContent = s.time;
+
+        const tdDel = document.createElement('td');
+        const del = document.createElement('button');
+        del.className = 'danger'; del.textContent = 'Supprimer';
+        del.addEventListener('click', () => removeCode(s.code));
+        tdDel.appendChild(del);
+
+        tr.append(tdCode, tdQty, tdRef, tdTime, tdDel);
+        tb.appendChild(tr);
+      });
+      table.appendChild(tb);
+      wrap.appendChild(table);
+    }
+    let t = scans.length + ' code(s), ' + total + ' article(s)';
+    if (wbOrig && unmatched) t += ', ' + unmatched + ' non référencé(s)';
+    $('totals').textContent = '— ' + t;
+    $('undoBtn').disabled = !history.length;
+    $('exportBtn').disabled = !scans.length;
+    $('status').textContent = wbOrig ? 'Fichier : ' + fileBase : 'Sans fichier de référence';
+  }
+
+  // ---------- export Excel ----------
+  function buildWorkbook() {
+    const out = XLSX.utils.book_new();
+    if (wbOrig) {
+      const q = +$('qtySel').value;
+      const work = aoa.map(r => r.slice());
+      const qIdx = q < 0 ? work[0].length : q;
+      work.forEach((r, i) => {
+        while (r.length < qIdx) r.push('');
+        if (q < 0 && i > 0) r[qIdx] = 0;
+      });
+      if (q < 0) work[0][qIdx] = 'Quantité inventaire';
+      scans.forEach(s => {
+        const r = lookup(s.code);
+        if (r < 0) return;
+        while (work[r].length <= qIdx) work[r].push('');
+        work[r][qIdx] = s.qty;
+      });
+      wbOrig.SheetNames.forEach(name => {
+        const ws = name === sheetName ? XLSX.utils.aoa_to_sheet(work) : wbOrig.Sheets[name];
+        XLSX.utils.book_append_sheet(out, ws, name);
+      });
+    }
+    const rows = [['Code', 'Quantité', 'Heure', 'Ligne trouvée']];
+    scans.forEach(s => {
+      const r = lookup(s.code);
+      rows.push([s.code, s.qty, s.time, wbOrig ? (r >= 0 ? r + 1 : 'Non référencé') : '']);
+    });
+    let scanName = 'Scans';
+    if (wbOrig && wbOrig.SheetNames.includes(scanName)) scanName = 'Scans 2';
+    XLSX.utils.book_append_sheet(out, XLSX.utils.aoa_to_sheet(rows), scanName);
+    return out;
+  }
+  function exportXlsx() {
+    if (!scans.length) { flash('Aucun scan à exporter.'); return; }
+    const wb = buildWorkbook();
+    const data = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const stamp = new Date().toISOString().slice(0, 10);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (wbOrig ? fileBase : 'scans') + '_inventaire_' + stamp + '.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    flash('Fichier Excel téléchargé.');
+  }
+  $('exportBtn').addEventListener('click', exportXlsx);
+
+  // ---------- démarrage ----------
+  load();
+  render();
+  $('status').textContent = wbOrig ? '' : 'Sans fichier de référence';
+  $('codeInput').focus();
+})();
+</script>
+</body>
+</html>
